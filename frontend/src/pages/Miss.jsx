@@ -34,7 +34,10 @@ export default function Miss() {
   return (
     <div className="page">
       <h1>漏喂台账</h1>
-      <p className="sub">扳闩可自动挂待补缺口。关闭后须与对读屏待补投影对齐。</p>
+      <p className="sub">
+        分两类：漏喂缺口与「写成未扳」未入账缺口。后者未关闭前闩态戳不补亮、恢复被挡；
+        未入账缺口不收成忙线角标，逐笔可查。
+      </p>
       <div className="panel">
         <div className="row">
           <button className="ghost" onClick={load}>
@@ -48,7 +51,9 @@ export default function Miss() {
             <tr>
               <th>ID</th>
               <th>板</th>
+              <th>类型</th>
               <th>状态</th>
+              <th>挂账写</th>
               <th>详情</th>
               <th>开立</th>
               <th>关闭</th>
@@ -61,8 +66,14 @@ export default function Miss() {
                 <td className="mono">{r.id}</td>
                 <td className="mono">{r.board_id}</td>
                 <td>
+                  <span className={`tag ${r.kind === "写成未扳" ? "tripped" : "open"}`}>
+                    {r.kind || "漏喂"}
+                  </span>
+                </td>
+                <td>
                   <span className={`tag ${r.status === "待补" ? "tripped" : "open"}`}>{r.status}</span>
                 </td>
+                <td className="mono">{r.write_ids || "-"}</td>
                 <td>{r.detail}</td>
                 <td className="mono">{r.opened_at}</td>
                 <td className="mono">{r.closed_at || "-"}</td>

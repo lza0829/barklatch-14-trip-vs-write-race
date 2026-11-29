@@ -1,7 +1,8 @@
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from app.db import db
+from app.db import db, tx_immediate
+from app.services import contention
 from app.services.common import emit, now_iso, row_to_dict, rows_to_list
 
 router = APIRouter(tags=["板卡册"])
@@ -33,20 +34,30 @@ def create_board(body: BoardIn):
 
 @router.post("/板卡/{board_id}/撤册")
 def retire_board(board_id: int):
-    with db() as conn:
+    with tx_immediate() as conn:
         b = conn.execute("SELECT * FROM boards WHERE id=?", (board_id,)).fetchone()
         if not b:
             raise HTTPException(404, "板不存在")
         open_miss = conn.execute(
-            "SELECT COUNT(*) AS c FROM miss_ledgers WHERE board_id=? AND status='待补'",
-            (board_id,),
+            "SELECT COUNT(*) AS c FROM miss_ledgers "
+            "WHERE board_id=? AND status='待补' AND kind=?",
+            (board_id, contention.GAP_KIND_MISS),
+        ).fetchone()["c"]
+        open_write_gap = conn.execute(
+            "SELECT COUNT(*) AS c FROM miss_ledgers "
+            "WHERE board_id=? AND status='待补' AND kind=?",
+            (board_id, contention.GAP_KIND_WRITE),
         ).fetchone()["c"]
         open_win = conn.execute(
             "SELECT COUNT(*) AS c FROM reset_windows WHERE board_id=? AND status='开窗'",
             (board_id,),
         ).fetchone()["c"]
-        if open_miss or open_win:
-            raise HTTPException(409, "有未收口漏喂或复位窗，拒撤")
+        if open_miss or open_write_gap or open_win:
+            raise HTTPException(
+                409,
+                f"有未收口项：漏喂{open_miss}、写成未扳缺口{open_write_gap}、开窗{open_win}，拒撤",
+            )
+        conn.execute("DELETE FROM board_locks WHERE board_id=?", (board_id,))
         conn.execute("DELETE FROM boards WHERE id=?", (board_id,))
         emit(conn, "板卡撤册", f"板#{board_id} 已撤", str(board_id))
         return {"ok": True, "id": board_id}

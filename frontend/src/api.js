@@ -30,10 +30,24 @@ export const api = {
   windows: (boardId) => req(boardId ? `/复位窗?board_id=${boardId}` : "/复位窗"),
   writes: (boardId) => req(boardId ? `/写口?board_id=${boardId}` : "/写口"),
   tryWrite: (body) => req("/写口/试写", { method: "POST", body: JSON.stringify(body) }),
-  miss: (boardId) => req(boardId ? `/漏喂?board_id=${boardId}` : "/漏喂"),
+  miss: (boardId, kind) => {
+    const q = [];
+    if (boardId) q.push(`board_id=${boardId}`);
+    if (kind) q.push(`kind=${encodeURIComponent(kind)}`);
+    return req(`/漏喂${q.length ? `?${q.join("&")}` : ""}`);
+  },
   closeMiss: (body) => req("/漏喂/关闭", { method: "POST", body: JSON.stringify(body) }),
   align: () => req("/对读"),
   settings: () => req("/板规"),
   setSetting: (body) => req("/板规", { method: "POST", body: JSON.stringify(body) }),
   events: () => req("/事件"),
+  writableCell: (boardId) => req(`/可写格/${boardId}`),
+  contention: (boardId, outcome) => {
+    const q = [];
+    if (boardId) q.push(`board_id=${boardId}`);
+    if (outcome) q.push(`outcome=${encodeURIComponent(outcome)}`);
+    return req(`/争用桶${q.length ? `?${q.join("&")}` : ""}`);
+  },
+  contentionSummary: (boardId) =>
+    req(`/争用桶/汇总${boardId ? `?board_id=${boardId}` : ""}`),
 };

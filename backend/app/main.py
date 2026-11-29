@@ -1,15 +1,23 @@
 from __future__ import annotations
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import PROJECT_NAME
-from app.routers import align, boards, feeds, latch, miss, settings, windows, writes
+from app.routers import align, boards, contention, feeds, latch, miss, settings, windows, writes
 from app.seed import seed_if_empty
 
-seed_if_empty()
 
-app = FastAPI(title=PROJECT_NAME)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 每次应用启动按当前 BARKLATCH_DB 建表/迁移/种子，测试换库也能自举
+    seed_if_empty()
+    yield
+
+
+app = FastAPI(title=PROJECT_NAME, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-for mod in (boards, feeds, latch, windows, writes, miss, align, settings):
+for mod in (boards, feeds, latch, windows, writes, miss, align, settings, contention):
     app.include_router(mod.router, prefix="/api")
 
 

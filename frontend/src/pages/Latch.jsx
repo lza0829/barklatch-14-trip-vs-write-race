@@ -49,7 +49,10 @@ export default function Latch() {
   return (
     <div className="page">
       <h1>复位闩</h1>
-      <p className="sub">超时未喂可扳闩；扳闩同时开复位窗并挂漏喂待补。恢复后节拍世代递增。</p>
+      <p className="sub">
+        超时未喂可扳闩；扳闩同笔开复位窗并挂漏喂待补。write_first 臂下若有写成未扳，
+        闩态戳不亮、恢复被未入账缺口挡住，缺口关闭后才补亮。
+      </p>
       <div className="panel">
         <div className="row">
           <select value={boardId} onChange={(e) => setBoardId(Number(e.target.value))}>
@@ -78,6 +81,8 @@ export default function Latch() {
               <th>板</th>
               <th>动作</th>
               <th>世代</th>
+              <th>闩态戳</th>
+              <th>缺口数</th>
               <th>详情</th>
               <th>时间</th>
             </tr>
@@ -89,6 +94,12 @@ export default function Latch() {
                 <td className="mono">{e.board_id}</td>
                 <td>{e.action}</td>
                 <td className="mono">{e.generation}</td>
+                <td>
+                  <span className={`tag ${e.stamped ? "open" : "tripped"}`}>
+                    {e.stamped ? "已亮" : "未亮"}
+                  </span>
+                </td>
+                <td className="mono">{e.gap_count ?? 0}</td>
                 <td>{e.detail}</td>
                 <td className="mono">{e.at}</td>
               </tr>

@@ -1,8 +1,9 @@
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from app.db import db
-from app.services.common import emit, now_iso, row_to_dict, rows_to_list
+from app.db import db, tx_immediate
+from app.services import contention, faults
+from app.services.common import rows_to_list
 
 router = APIRouter(tags=["业务写口"])
 
@@ -16,43 +17,36 @@ class WriteIn(BaseModel):
 def list_writes(board_id: int | None = None):
     with db() as conn:
         if board_id is None:
-            rows = conn.execute("SELECT * FROM write_attempts ORDER BY id DESC LIMIT 80").fetchall()
+            rows = conn.execute("SELECT * FROM write_attempts ORDER BY id DESC LIMIT 120").fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM write_attempts WHERE board_id=? ORDER BY id DESC LIMIT 80",
+                "SELECT * FROM write_attempts WHERE board_id=? ORDER BY id DESC LIMIT 120",
                 (board_id,),
             ).fetchall()
         return rows_to_list(rows)
 
 
+@router.get("/可写格/{board_id}")
+def writable_cell(board_id: int):
+    """可写格旁读：任意时刻可重放，与试写裁决同条件。"""
+    with db() as conn:
+        try:
+            return contention.writable_snapshot(conn, board_id)
+        except contention.BoardNotFound:
+            raise HTTPException(404, "板不存在")
+
+
 @router.post("/写口/试写")
 def try_write(body: WriteIn):
-    with db() as conn:
-        b = conn.execute("SELECT * FROM boards WHERE id=?", (body.board_id,)).fetchone()
-        if not b:
+    with tx_immediate() as conn:
+        try:
+            outcome = contention.try_write(conn, body.board_id, body.payload)
+        except contention.BoardNotFound:
             raise HTTPException(404, "板不存在")
-        win = conn.execute(
-            "SELECT * FROM reset_windows WHERE board_id=? AND status='开窗' ORDER BY id DESC LIMIT 1",
-            (body.board_id,),
-        ).fetchone()
-        now = now_iso()
-        if win and win["forbid_write"]:
-            cur = conn.execute(
-                "INSERT INTO write_attempts(board_id, payload, result, at, note) VALUES (?,?,?,?,?)",
-                (body.board_id, body.payload, "拒写", now, "复位窗内禁业务写"),
-            )
-            emit(conn, "拒写", f"板#{body.board_id} 复位窗禁写", str(cur.lastrowid))
-            raise HTTPException(409, "复位窗内禁业务写")
-        if b["latch_state"] == "已扳闩" and not win:
-            cur = conn.execute(
-                "INSERT INTO write_attempts(board_id, payload, result, at, note) VALUES (?,?,?,?,?)",
-                (body.board_id, body.payload, "拒写", now, "已扳闩且无开窗记录"),
-            )
-            emit(conn, "拒写", f"板#{body.board_id} 扳闩拒写", str(cur.lastrowid))
-            raise HTTPException(409, "已扳闩，禁止业务写")
-        cur = conn.execute(
-            "INSERT INTO write_attempts(board_id, payload, result, at, note) VALUES (?,?,?,?,?)",
-            (body.board_id, body.payload, "写成", now, "开闩放行"),
-        )
-        emit(conn, "业务写", f"板#{body.board_id} 写成", str(cur.lastrowid))
-        return row_to_dict(conn.execute("SELECT * FROM write_attempts WHERE id=?", (cur.lastrowid,)).fetchone())
+        if faults.FAIL_AFTER_LOCK.get("write"):
+            # 锁内、拒/成回执落库之后、提交之前抛错 → 整笔回滚
+            raise RuntimeError("fault injection: write after lock")
+        result = outcome
+    if result["http"] != 200:
+        raise HTTPException(result["http"], result["detail"])
+    return result["attempt"]

@@ -1,7 +1,8 @@
 from __future__ import annotations
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from app.db import db
+from app.services import contention
 from app.services.common import emit, rows_to_list
 
 router = APIRouter(tags=["板规"])
@@ -21,12 +22,18 @@ def list_settings():
 @router.post("/板规")
 def upsert_setting(body: SettingIn):
     with db() as conn:
+        value = body.value
+        if body.key == "contention_policy" and value not in contention.POLICIES:
+            raise HTTPException(
+                400,
+                f"争用策略只允许 {contention.POLICIES}（{contention.POLICY_LABEL}）",
+            )
         conn.execute(
             "INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (body.key, body.value),
+            (body.key, value),
         )
-        emit(conn, "板规", f"{body.key}={body.value}")
-        return {"key": body.key, "value": body.value}
+        emit(conn, "板规", f"{body.key}={value}")
+        return {"key": body.key, "value": value}
 
 
 @router.get("/事件")
